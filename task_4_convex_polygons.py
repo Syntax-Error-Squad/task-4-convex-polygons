@@ -177,7 +177,7 @@ class ConvexPolygon:
         Parameters
         ----------
         vertices : list of Point
-            Вершины в порядке обхода по часовой стрелке.
+            Вершины в порядке обхода границы многоугольника.
 
         Raises
         ------
@@ -186,6 +186,10 @@ class ConvexPolygon:
         """
         if not self.is_convex(vertices):
             raise ValueError("Невозможно создать выпуклый многоугольник")
+
+        a, b = vertices[0], vertices[1]
+        if any((b - a).cross_z(p - a) > 0 for p in vertices[2:]):
+            vertices = [vertices[0]] + list(reversed(vertices[1:]))
 
         self.vertices = tuple(vertices)
 
@@ -196,7 +200,7 @@ class ConvexPolygon:
         Parameters
         ----------
         vertices : list of Point
-            Вершины в порядке обхода по часовой стрелке.
+            Вершины в порядке обхода границы многоугольника.
 
         Returns
         -------
@@ -206,25 +210,32 @@ class ConvexPolygon:
         n = len(vertices)
         if n < 3:
             return False
+        if len({(p.x, p.y) for p in vertices}) != n:
+            return False
+        if not all(math.isfinite(p.x) and math.isfinite(p.y) for p in vertices):
+            return False
 
-        has_turn = False
-        total_angle = 0
+        has_positive = False
+        has_negative = False
+
         for i in range(n):
-            p1 = vertices[i]
-            p2 = vertices[(i + 1) % n]
-            p3 = vertices[(i + 2) % n]
+            a = vertices[i]
+            b = vertices[(i + 1) % n]
+            side = b - a
 
-            v1 = p2 - p1
-            v2 = p3 - p2
+            # Все вершины должны лежать по одну сторону от каждой стороны.
+            for p in vertices:
+                cross = side.cross_z(p - a)
 
-            cross = v1.cross_z(v2)
-            if cross > 1e-9:
-                return False
-            if cross < -1e-9:
-                has_turn = True
-            total_angle += math.atan2(cross, v1 * v2)
+                if cross > 0:
+                    has_positive = True
+                elif cross < 0:
+                    has_negative = True
 
-        return has_turn and abs(total_angle + 2 * math.pi) < 1e-6
+                if has_positive and has_negative:
+                    return False
+
+        return has_positive or has_negative
 
     def perimeter(self):
         """Вычисляет периметр многоугольника.
@@ -382,9 +393,12 @@ class ConvexPolygon:
             current_inside = ConvexPolygon._is_inside(current, a, b)
 
             if previous_inside != current_inside:
-                clipped.append(
-                    ConvexPolygon._line_intersection(previous, current, a, b)
-                )
+                side = b - a
+                if (side.cross_z(previous - a) != 0 and
+                        side.cross_z(current - a) != 0):
+                    clipped.append(
+                        ConvexPolygon._line_intersection(previous, current, a, b)
+                    )
 
             if current_inside:
                 clipped.append(current)
@@ -440,8 +454,8 @@ def run_tests():
     print()
     good_triangle = [Point(0,0), Point(0,3), Point(4,0)]
     print(f"Правильный треугольник: {ConvexPolygon.is_convex(good_triangle)}, ожидается: True")
-    bad_triangle = [Point(0,0), Point(4,0), Point(0,3)]
-    print(f"Прротив часовой стрелки: {ConvexPolygon.is_convex(bad_triangle)}, ожидается: False")
+    reverse_triangle = [Point(0,0), Point(4,0), Point(0,3)]
+    print(f"Против часовой стрелки: {ConvexPolygon.is_convex(reverse_triangle)}, ожидается: True")
     star_trek_badge = [Point(0,0), Point(0,4), Point(1,2), Point(4,0)]
     print(f"Невыпуклая фигура: {ConvexPolygon.is_convex(star_trek_badge)}, ожидается: False")
     too_short = [Point(0,0), Point(1,1)]
